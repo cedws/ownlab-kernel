@@ -1,0 +1,8 @@
+# Keep the SHA-pinned actions current: Dependabot proposes the new commit
+# SHA and updates the version comment next to it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
