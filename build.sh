@@ -87,6 +87,12 @@ while IFS= read -r line; do
 		;;
 	esac
 done <"$fragment"
+# allnoconfig also turns off each CPU mitigation, whatever CPU_MITIGATIONS says.
+# (SLS is off by default.)
+if off=$(grep -E '^# CONFIG_MITIGATION_.* is not set' "$obj/.config" | grep -v MITIGATION_SLS); then
+	echo "config: mitigations that are off: $off" >&2
+	missing=1
+fi
 if [ "$missing" -ne 0 ]; then
 	echo "config: the options above did not take effect; fix config/*.config" >&2
 	exit 1

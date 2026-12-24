@@ -75,7 +75,7 @@ kernel with a different configuration) publishes a release with the kernels,
 their configurations, and `SHA256SUMS`:
 
 ```sh
-git tag v6.18.67 && git push origin v6.18.67
+git tag v6.18.71 && git push origin v6.18.71
 ```
 
 Every action in the workflows is pinned to a full commit SHA, and Dependabot
