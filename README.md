@@ -14,6 +14,7 @@ use, all built in, and nothing else:
   `aarch64`). On `x86_64` it boots through the PVH entry point, with ACPI for
   CPU hotplug and power off.
 - The root filesystem: erofs, ext4, overlayfs, tmpfs, and FUSE.
+- Landlock, for programs that sandbox themselves.
 - Namespaces, cgroup v2 controllers, seccomp, and BPF, for workloads and for
   container engines inside a guest (`nested_containers`).
 - For those engines: bridges, veth, macvlan, ipvlan, tun, and netfilter

@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/landlock.h>
 #include <linux/netlink.h>
 #include <linux/vm_sockets.h>
 #include <sched.h>
@@ -11,9 +12,11 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/mount.h>
+#include <sys/prctl.h>
 #include <sys/reboot.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -69,6 +72,49 @@ static int can_unshare_all(void) {
 	       WEXITSTATUS(status) == 0;
 }
 
+// Whether `path` can be opened for writing: 0, or why not.
+static int write_error(const char *path) {
+	int fd = open(path, O_WRONLY | O_CREAT, 0644);
+	if (fd < 0)
+		return errno;
+	close(fd);
+	return 0;
+}
+
+// Landlock doesn't only exist, it enforces: a process that allows itself
+// writes in one directory can't write in another it could write to before.
+static int landlock_enforces(void) {
+	mkdir("/allowed", 0755);
+	mkdir("/denied", 0755);
+	if (write_error("/allowed/before") || write_error("/denied/before"))
+		return 0;
+	pid_t pid = fork();
+	if (pid == 0) {
+		struct landlock_ruleset_attr rules = {
+			.handled_access_fs = LANDLOCK_ACCESS_FS_WRITE_FILE |
+					     LANDLOCK_ACCESS_FS_MAKE_REG,
+		};
+		int ruleset = syscall(SYS_landlock_create_ruleset, &rules, sizeof rules, 0);
+		struct landlock_path_beneath_attr allow = {
+			.allowed_access = rules.handled_access_fs,
+			.parent_fd = open("/allowed", O_PATH | O_DIRECTORY),
+		};
+		if (ruleset < 0 || allow.parent_fd < 0 ||
+		    syscall(SYS_landlock_add_rule, ruleset, LANDLOCK_RULE_PATH_BENEATH, &allow, 0) ||
+		    prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) ||
+		    syscall(SYS_landlock_restrict_self, ruleset, 0))
+			_exit(1);
+		_exit(write_error("/allowed/after") == 0 &&
+				      write_error("/denied/before") == EACCES &&
+				      write_error("/denied/after") == EACCES
+			      ? 0
+			      : 1);
+	}
+	int status;
+	return pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) &&
+	       WEXITSTATUS(status) == 0;
+}
+
 int main(void) {
 	mkdir("/dev", 0755);
 	mkdir("/proc", 0755);
@@ -114,6 +160,7 @@ int main(void) {
 		close(in);
 	check(exists("/dev/loop-control"), "loop devices");
 	check(can_unshare_all(), "unshare every namespace");
+	check(landlock_enforces(), "landlock denies what it should");
 	// 2024-01-01: the RTC gave the guest the real time.
 	check(time(NULL) > 1704067200, "wall clock from the RTC");
 
